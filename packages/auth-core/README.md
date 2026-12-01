@@ -202,13 +202,12 @@ and `outcome` fields and never the token.
 `AuthStore.issueRefresh(input, tx?)` and the optional `rotateRefresh({ usedId, next }, tx?)` accept the
 transaction. `rotateRefresh` marks and inserts in one write and `rotate` uses it when present, so a
 process death between the mark and the insert cannot spend a token without a successor. `false` means
-`usedId` was already used or revoked — the same signal as `markRefreshUsed` — and the successor is
-still inserted, because the grace re-issues through it; the service, not the adapter, revokes the
-family outside the grace. An adapter without it keeps `markRefreshUsed` + `issueRefresh` and makes that
-pair atomic itself. With a `UnitOfWork`, `forRoot` wraps the lookup and the rotate and passes the
-opaque handle to both writes, as it does for the reset flow. A reuse rejection revokes the family
-through `revokeRefreshFamily` without a handle and then throws, so that revocation must survive the
-rollback — the adapter must not run it on the ambient transaction.
+`usedId` was already used or revoked and nothing was written — the same signal as `markRefreshUsed`;
+the service then issues the within-grace successor with `issueRefresh(next, tx)`, and it, not the
+adapter, revokes the family outside the grace. An adapter without `rotateRefresh` keeps
+`markRefreshUsed(id, tx?)` + `issueRefresh(input, tx?)`, both carrying the handle, and must make that
+pair atomic itself. With a `UnitOfWork`, `forRoot` wraps the lookup and the rotate; a reuse rejection
+revokes the family only after the transaction has rolled back, so the throw cannot undo the revoke.
 
 ## Reset
 
