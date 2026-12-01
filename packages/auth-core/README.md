@@ -206,8 +206,9 @@ process death between the mark and the insert cannot spend a token without a suc
 the service then issues the within-grace successor with `issueRefresh(next, tx)`, and it, not the
 adapter, revokes the family outside the grace. An adapter without `rotateRefresh` keeps
 `markRefreshUsed(id, tx?)` + `issueRefresh(input, tx?)`, both carrying the handle, and must make that
-pair atomic itself. With a `UnitOfWork`, `forRoot` wraps the lookup and the rotate; a reuse rejection
-revokes the family only after the transaction has rolled back, so the throw cannot undo the revoke.
+pair atomic itself. With a `UnitOfWork`, `forRoot` wraps the lookup and the rotate; a reuse decision is
+returned, not thrown, and the family is revoked only after the transaction settles, so an adapter that
+wraps or rolls back its errors can neither skip nor undo the revoke.
 
 ## Reset
 
