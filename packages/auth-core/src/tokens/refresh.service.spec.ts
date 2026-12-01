@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthInvalidTokenError, AuthRefreshReuseDetectedError } from '../errors';
 import type { AuthStore, RefreshInput, RefreshRecord } from '../ports/auth-store';
 import type { Clock } from '../ports/clock';
+import type { AuthTransaction, UnitOfWork } from '../ports/unit-of-work';
 import { RefreshService } from './refresh.service';
 
 class MutableClock implements Clock {
@@ -20,6 +21,7 @@ class MutableClock implements Clock {
 
 class RefreshStore {
   readonly savedInputs: RefreshInput[] = [];
+  readonly issuedTx: Array<AuthTransaction | undefined> = [];
   readonly revokedFamilies: string[] = [];
   readonly usedIds: string[] = [];
   onMarked?: (familyId: string) => void;
@@ -28,8 +30,9 @@ class RefreshStore {
 
   constructor(private readonly clock: Clock) {}
 
-  async issueRefresh(input: RefreshInput): Promise<RefreshRecord> {
+  async issueRefresh(input: RefreshInput, tx?: AuthTransaction): Promise<RefreshRecord> {
     this.savedInputs.push(input);
+    this.issuedTx.push(tx);
     const record: RefreshRecord = {
       id: `row-${++this.seq}`,
       familyId: input.familyId,
@@ -80,12 +83,27 @@ class RefreshStore {
   }
 }
 
+class RotatingRefreshStore extends RefreshStore {
+  readonly rotations: Array<{ usedId: string; next: RefreshInput; tx?: AuthTransaction }> = [];
+
+  async rotateRefresh(
+    input: { usedId: string; next: RefreshInput },
+    tx?: AuthTransaction,
+  ): Promise<boolean> {
+    this.rotations.push({ ...input, tx });
+    // One write: the mark and the insert share the transaction, and `false` still leaves the successor.
+    const marked = await this.markRefreshUsed(input.usedId);
+    await super.issueRefresh(input.next, tx);
+    return marked;
+  }
+}
+
 const clock = (): MutableClock => new MutableClock(new Date('2026-10-19T00:00:00.000Z'));
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 
-const serviceOver = (store: RefreshStore, time: MutableClock): RefreshService =>
-  new RefreshService({ store: store.asStore(), clock: time, reuseGraceSeconds: 10, refreshTtlSeconds: 3600 });
+const serviceOver = (store: RefreshStore, time: MutableClock, unitOfWork?: UnitOfWork): RefreshService =>
+  new RefreshService({ store: store.asStore(), clock: time, reuseGraceSeconds: 10, refreshTtlSeconds: 3600, unitOfWork });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -205,6 +223,69 @@ describe('RefreshService.rotate', () => {
     expect(store.revokedFamilies).toEqual([]);
   });
 
+  it('rotation with rotateRefresh and a unit of work marks and issues in one transaction', async () => {
+    const time = clock();
+    const store = new RotatingRefreshStore(time);
+    const tx = { client: 'transaction' };
+    const service = serviceOver(store, time, { transaction: (work) => work(tx) });
+    const { token } = await service.issue('subject-1');
+    const { familyId } = store.savedInputs[0];
+
+    const rotated = await service.rotate(token);
+
+    expect(rotated.accessInput).toEqual({ familyId, subjectId: 'subject-1' });
+    expect(store.rotations).toHaveLength(1);
+    expect(store.rotations[0]).toMatchObject({ usedId: 'row-1', tx });
+    expect(store.rotations[0].next.familyId).toBe(familyId);
+    // The sign-in issue carries no transaction; the rotated insert carries the unit of work's.
+    expect(store.issuedTx).toEqual([undefined, tx]);
+    expect(store.revokedFamilies).toEqual([]);
+  });
+
+  it('a store without rotateRefresh still rotates into the same family', async () => {
+    const time = clock();
+    const store = new RefreshStore(time);
+    const service = serviceOver(store, time);
+    const { token } = await service.issue('subject-1');
+    const { familyId } = store.savedInputs[0];
+
+    const rotated = await service.rotate(token);
+
+    expect('rotateRefresh' in store).toBe(false);
+    expect(rotated.accessInput).toEqual({ familyId, subjectId: 'subject-1' });
+    expect(store.usedIds).toEqual(['row-1']);
+    expect(store.savedInputs.map((input) => input.familyId)).toEqual([familyId, familyId]);
+    expect(store.revokedFamilies).toEqual([]);
+  });
+
+  it('a rotateRefresh that returns false is treated as reuse', async () => {
+    const time = clock();
+    const base: RefreshRecord = {
+      id: 'row-1',
+      familyId: 'family-1',
+      subjectId: 'subject-1',
+      expiresAt: new Date(time.now().getTime() + 3600 * 1000),
+      usedAt: null,
+      revokedAt: null,
+    };
+    const revoked: string[] = [];
+    let reads = 0;
+    const store = {
+      issueRefresh: async (input: RefreshInput): Promise<RefreshRecord> => ({ ...base, familyId: input.familyId }),
+      findRefreshByHash: async (): Promise<RefreshRecord | null> =>
+        reads++ === 0 ? base : { ...base, usedAt: new Date(time.now().getTime() - 11 * 1000) },
+      markRefreshUsed: async (): Promise<boolean> => true,
+      rotateRefresh: async (): Promise<boolean> => false,
+      revokeRefreshFamily: async (familyId: string): Promise<void> => {
+        revoked.push(familyId);
+      },
+    } as unknown as AuthStore;
+    const service = new RefreshService({ store, clock: time, reuseGraceSeconds: 10, refreshTtlSeconds: 3600 });
+
+    await expect(service.rotate('token-presented-twice')).rejects.toBeInstanceOf(AuthRefreshReuseDetectedError);
+    expect(revoked).toEqual(['family-1']);
+  });
+
   it('rotation reuses the family and its scope without a new selection', async () => {
     const time = clock();
     const store = new RefreshStore(time);
@@ -245,6 +326,53 @@ describe('RefreshService.rotate', () => {
     expect(reissued.accessInput).toEqual({ familyId, subjectId: 'subject-1' });
     expect(reissued.refreshToken).not.toBe(token);
     expect(store.revokedFamilies).toEqual([]);
+  });
+
+  it('a consumed refresh inside the grace re-issues through rotateRefresh', async () => {
+    const time = clock();
+    const store = new RotatingRefreshStore(time);
+    const service = serviceOver(store, time);
+    const { token } = await service.issue('subject-1');
+    const { familyId } = store.savedInputs[0];
+    await service.rotate(token);
+    time.advance(5);
+
+    const reissued = await service.rotate(token);
+
+    expect(reissued.accessInput).toEqual({ familyId, subjectId: 'subject-1' });
+    expect(reissued.refreshToken).not.toBe(token);
+    expect(store.rotations).toHaveLength(2);
+    expect(store.rotations[1]).toMatchObject({ usedId: 'row-1' });
+    expect(store.rotations[1].next.familyId).toBe(familyId);
+    expect(store.revokedFamilies).toEqual([]);
+  });
+
+  it('a consumed refresh outside the grace revokes the family when rotateRefresh is present', async () => {
+    const time = clock();
+    const store = new RotatingRefreshStore(time);
+    const service = serviceOver(store, time);
+    const { token } = await service.issue('subject-1');
+    const { familyId } = store.savedInputs[0];
+    await service.rotate(token);
+    time.advance(11);
+
+    await expect(service.rotate(token)).rejects.toBeInstanceOf(AuthRefreshReuseDetectedError);
+    expect(store.revokedFamilies).toEqual([familyId]);
+    expect(store.rotations).toHaveLength(1);
+  });
+
+  it('issueRefresh receives the transaction when a unit of work is configured', async () => {
+    const time = clock();
+    const store = new RefreshStore(time);
+    const tx = { client: 'transaction' };
+    const service = serviceOver(store, time, { transaction: (work) => work(tx) });
+    const { token } = await service.issue('subject-1');
+    store.issuedTx.length = 0;
+
+    await service.rotate(token);
+
+    expect(store.issuedTx).toEqual([tx]);
+    expect(store.usedIds).toEqual(['row-1']);
   });
 
   it('a revoked refresh is refused and revokes the family again', async () => {
