@@ -83,10 +83,14 @@ export interface AuthStore {
   // AuthSubjectCreationFailedError.
   createSubject?(input: NewSubject): Promise<{ subjectId: string }>;
   replaceCredentialHash(subjectId: string, hash: string, tx?: AuthTransaction): Promise<void>;
-  issueRefresh(input: RefreshInput): Promise<RefreshRecord>;
+  issueRefresh(input: RefreshInput, tx?: AuthTransaction): Promise<RefreshRecord>;
   findRefreshByHash(tokenHash: string): Promise<RefreshRecord | null>;
   // Must compare-and-set on `used_at IS NULL AND revoked_at IS NULL`; a used or revoked row returns false.
   markRefreshUsed(id: string): Promise<boolean>;
+  // Optional, atomic: marks `usedId` used and inserts `next` in one write. `false` means `usedId` was
+  // already used or revoked; `next` is still inserted, because the grace re-issues through this call.
+  // The service, not the adapter, decides reuse outside the grace and revokes the family.
+  rotateRefresh?(input: { usedId: string; next: RefreshInput }, tx?: AuthTransaction): Promise<boolean>;
   revokeRefreshFamily(familyId: string): Promise<void>;
   revokeRefreshForSubjects(subjectIds: readonly string[], tx?: AuthTransaction): Promise<void>;
   issueResetToken(input: ResetInput): Promise<ResetRecord>;
