@@ -206,7 +206,9 @@ process death between the mark and the insert cannot spend a token without a suc
 still inserted, because the grace re-issues through it; the service, not the adapter, revokes the
 family outside the grace. An adapter without it keeps `markRefreshUsed` + `issueRefresh` and makes that
 pair atomic itself. With a `UnitOfWork`, `forRoot` wraps the lookup and the rotate and passes the
-opaque handle to both writes, as it does for the reset flow.
+opaque handle to both writes, as it does for the reset flow. A reuse rejection revokes the family
+through `revokeRefreshFamily` without a handle and then throws, so that revocation must survive the
+rollback — the adapter must not run it on the ambient transaction.
 
 ## Reset
 
