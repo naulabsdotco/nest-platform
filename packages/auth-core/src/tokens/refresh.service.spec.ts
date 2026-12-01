@@ -337,17 +337,16 @@ describe('RefreshService.rotate', () => {
     expect(await store.findRefreshByHash(sha256(rotated.refreshToken))).not.toBeNull();
   });
 
-  it('a reuse rejection revokes the family after the unit of work rolls back', async () => {
+  it('a reuse rejection revokes the family after the transaction settles', async () => {
     const time = clock();
     const store = new RotatingRefreshStore(time);
-    let revokedAtRollback: string[] = [];
+    let revokedAtSettle: string[] = [];
     const service = serviceOver(store, time, {
       transaction: async (work) => {
         try {
           return await work(undefined);
-        } catch (error) {
-          revokedAtRollback = [...store.revokedFamilies];
-          throw error;
+        } finally {
+          revokedAtSettle = [...store.revokedFamilies];
         }
       },
     });
@@ -356,7 +355,27 @@ describe('RefreshService.rotate', () => {
     time.advance(11);
 
     await expect(service.rotate(token)).rejects.toBeInstanceOf(AuthRefreshReuseDetectedError);
-    expect(revokedAtRollback).toEqual([]);
+    expect(revokedAtSettle).toEqual([]);
+    expect(store.revokedFamilies).toEqual([familyId]);
+  });
+
+  it('a unit of work that wraps errors still revokes a reused family', async () => {
+    const time = clock();
+    const store = new RotatingRefreshStore(time);
+    const service = serviceOver(store, time, {
+      transaction: async (work) => {
+        try {
+          return await work(undefined);
+        } catch (error) {
+          throw new Error('wrapped', { cause: error });
+        }
+      },
+    });
+    const { token, familyId } = await seeded(store, time);
+    await service.rotate(token);
+    time.advance(11);
+
+    await expect(service.rotate(token)).rejects.toBeInstanceOf(AuthRefreshReuseDetectedError);
     expect(store.revokedFamilies).toEqual([familyId]);
   });
 
