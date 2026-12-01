@@ -1,5 +1,15 @@
 # @naulabsco/auth-core
 
+## 0.5.0
+
+### Minor Changes
+
+- d304216: Add an optional transactional refresh rotation: `issueRefresh` and the new `rotateRefresh` accept an `AuthTransaction`, and `RefreshService` runs rotation inside the configured `UnitOfWork`.
+
+### Patch Changes
+
+- @naulabsco/errors@0.5.0
+
 ## 0.4.0
 
 ### Patch Changes
