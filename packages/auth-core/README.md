@@ -66,7 +66,7 @@ A consumer supplies the adapters; the package never compiles one in. The package
 | `PermissionCatalogue` | the grants for a `scope` + `role` pair |
 | `PasswordPolicy` | whether a candidate password is acceptable |
 | `Clock` | "now", so expiry and reuse grace are testable |
-| `UnitOfWork` | optional: one transaction around the reset flow's consume, hash and revoke |
+| `UnitOfWork` | optional: one transaction around a flow's writes — the reset consume, hash and revoke, and refresh rotation |
 
 `AuthScope` is `{ subject, scope, role, active }`; the meaning of `scope` and `role` is the consumer's.
 
@@ -198,6 +198,17 @@ CAS closes the read/CAS race; the post-rotation re-read is a compensating check.
 the remaining window closed must serialize `issueRefresh` and `revokeRefreshFamily` on the family (a
 lock or a family row). Reuse detection logs the `auth.refresh.reuse_detected` event with the `event`
 and `outcome` fields and never the token.
+
+`AuthStore.issueRefresh(input, tx?)` and the optional `rotateRefresh({ usedId, next }, tx?)` accept the
+transaction. `rotateRefresh` marks and inserts in one write and `rotate` uses it when present, so a
+process death between the mark and the insert cannot spend a token without a successor. `false` means
+`usedId` was already used or revoked and nothing was written — the same signal as `markRefreshUsed`;
+the service then issues the within-grace successor with `issueRefresh(next, tx)`, and it, not the
+adapter, revokes the family outside the grace. An adapter without `rotateRefresh` keeps
+`markRefreshUsed(id, tx?)` + `issueRefresh(input, tx?)`, both carrying the handle, and must make that
+pair atomic itself. With a `UnitOfWork`, `forRoot` wraps the lookup and the rotate; a reuse decision is
+returned, not thrown, and the family is revoked only after the transaction settles, so an adapter that
+wraps or rolls back its errors can neither skip nor undo the revoke.
 
 ## Reset
 

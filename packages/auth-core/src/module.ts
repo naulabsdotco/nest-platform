@@ -206,6 +206,7 @@ const providersFor = (opts: AuthCoreOptions, deferred: readonly AdapterSeam[]): 
           clock: options.clock,
           reuseGraceSeconds: options.reuseGraceSeconds,
           refreshTtlSeconds: options.refreshTtlSeconds,
+          unitOfWork: options.unitOfWork,
         }),
       inject: [AUTH_OPTIONS],
     },
