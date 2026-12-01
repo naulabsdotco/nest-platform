@@ -41,6 +41,17 @@ const REUSE_EVENT = 'auth.refresh.reuse_detected';
 
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
+// Internal marker: the family revoke must happen after the unit of work rolls back, so `rotate`
+// unwinds the transaction first and only then revokes and throws the typed error.
+class RefreshReuseSignal extends Error {
+  constructor(
+    readonly familyId: string,
+    readonly subjectId: string,
+  ) {
+    super('refresh reuse');
+  }
+}
+
 export class RefreshService {
   private readonly logger = new Logger(RefreshService.name);
 
@@ -57,8 +68,16 @@ export class RefreshService {
   }
 
   async rotate(presented: string): Promise<RotatedRefresh> {
-    if (this.opts.unitOfWork === undefined) return this.rotateWithin(presented);
-    return this.opts.unitOfWork.transaction((tx) => this.rotateWithin(presented, tx));
+    try {
+      if (this.opts.unitOfWork === undefined) return await this.rotateWithin(presented);
+      return await this.opts.unitOfWork.transaction((tx) => this.rotateWithin(presented, tx));
+    } catch (error) {
+      if (!(error instanceof RefreshReuseSignal)) throw error;
+      // Outside the transaction: an adapter that binds store calls to it would roll the revoke back.
+      this.logger.warn({ event: REUSE_EVENT, outcome: 'denied', subjectId: error.subjectId });
+      await this.opts.store.revokeRefreshFamily(error.familyId);
+      throw new AuthRefreshReuseDetectedError();
+    }
   }
 
   private async rotateWithin(presented: string, tx?: AuthTransaction): Promise<RotatedRefresh> {
@@ -92,10 +111,10 @@ export class RefreshService {
     const store = this.opts.store;
     if (store.rotateRefresh !== undefined) {
       const { next, rotated } = this.buildNext(record);
-      // `false` means a concurrent request spent the row; the successor is inserted all the same.
+      // `false` means a concurrent request spent the row and nothing was written; the grace decides.
       return (await store.rotateRefresh({ usedId: record.id, next }, tx)) ? rotated : null;
     }
-    if (!(await store.markRefreshUsed(record.id))) return null;
+    if (!(await store.markRefreshUsed(record.id, tx))) return null;
     return this.rotateInto(record, tx);
   }
 
@@ -139,9 +158,9 @@ export class RefreshService {
 
     const store = this.opts.store;
     if (store.rotateRefresh === undefined) return this.rotateInto(record, tx);
-    // The row is already spent, so `false` is the expected answer here; the successor is inserted anyway.
+    // The row is already spent, so a `false` is expected here and wrote nothing: issue the successor.
     const { next, rotated } = this.buildNext(record);
-    await store.rotateRefresh({ usedId: record.id, next }, tx);
+    if (!(await store.rotateRefresh({ usedId: record.id, next }, tx))) await store.issueRefresh(next, tx);
     return rotated;
   }
 
@@ -152,9 +171,7 @@ export class RefreshService {
     return rotated;
   }
 
-  private async rejectReuse(record: RefreshRecord): Promise<never> {
-    this.logger.warn({ event: REUSE_EVENT, outcome: 'denied', subjectId: record.subjectId });
-    await this.opts.store.revokeRefreshFamily(record.familyId);
-    throw new AuthRefreshReuseDetectedError();
+  private rejectReuse(record: RefreshRecord): never {
+    throw new RefreshReuseSignal(record.familyId, record.subjectId);
   }
 }

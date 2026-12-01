@@ -86,10 +86,11 @@ export interface AuthStore {
   issueRefresh(input: RefreshInput, tx?: AuthTransaction): Promise<RefreshRecord>;
   findRefreshByHash(tokenHash: string): Promise<RefreshRecord | null>;
   // Must compare-and-set on `used_at IS NULL AND revoked_at IS NULL`; a used or revoked row returns false.
-  markRefreshUsed(id: string): Promise<boolean>;
+  markRefreshUsed(id: string, tx?: AuthTransaction): Promise<boolean>;
   // Optional, atomic: marks `usedId` used and inserts `next` in one write. `false` means `usedId` was
-  // already used or revoked; `next` is still inserted, because the grace re-issues through this call.
-  // The service, not the adapter, decides reuse outside the grace and revokes the family.
+  // already used or revoked and nothing was written — the same signal as `markRefreshUsed`; the
+  // service then issues the within-grace successor itself. The service, not the adapter, decides
+  // reuse outside the grace and revokes the family.
   rotateRefresh?(input: { usedId: string; next: RefreshInput }, tx?: AuthTransaction): Promise<boolean>;
   revokeRefreshFamily(familyId: string): Promise<void>;
   revokeRefreshForSubjects(subjectIds: readonly string[], tx?: AuthTransaction): Promise<void>;
