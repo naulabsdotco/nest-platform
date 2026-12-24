@@ -106,7 +106,7 @@ jobs:
           id_token=$(curl -sSf -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?id-token: write is missing}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL:?id-token: write is missing}&audience=npm:registry.npmjs.org" |
             node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).value')
-          for package in config logging errors auth-core; do
+          for package in config logging errors auth-core rate-limit; do
             curl -sS --fail-with-body -o /dev/null -X POST -H "Authorization: Bearer $id_token" \
               "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@naulabsco%2F$package" ||
               { echo "::error::no trusted publisher for @naulabsco/$package"; exit 1; }

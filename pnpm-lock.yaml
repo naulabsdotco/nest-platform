@@ -29,6 +29,9 @@ importers:
       '@naulabsco/logging':
         specifier: workspace:*
         version: link:packages/logging
+      '@naulabsco/rate-limit':
+        specifier: workspace:*
+        version: link:packages/rate-limit
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

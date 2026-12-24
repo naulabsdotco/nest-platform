@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildPackage } from '../tools/build.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const packages = ['config', 'logging', 'errors', 'auth-core'];
+const packages = ['config', 'logging', 'errors', 'auth-core', 'rate-limit'];
 // The fixture pins the majors a consumer would install alongside the packages.
 const majors = { '@nestjs/common': '^12.0.0', zod: '^4.0.0', postgres: '^3.0.0' };
 const parityCheck = pathToFileURL(join(root, 'scripts/export-conditions.mjs')).href;

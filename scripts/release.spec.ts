@@ -175,5 +175,6 @@ describe('release workflow', () => {
     expect(config).not.toContain('NODE_AUTH_TOKEN');
     expect(config.match(/^ {6}id-token: write\b.*$/gm)).toHaveLength(1);
     expect(config).toContain('/-/npm/v1/oidc/token/exchange/package/');
+    expect(config).toContain('for package in config logging errors auth-core rate-limit; do');
   });
 });

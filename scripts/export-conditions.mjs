@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const PACKAGES = ['config', 'logging', 'errors', 'auth-core'];
+export const PACKAGES = ['config', 'logging', 'errors', 'auth-core', 'rate-limit'];
 
 export function readPackageJson(packageDir) {
   return JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
