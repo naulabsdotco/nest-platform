@@ -21,6 +21,7 @@ import { PermissionGuard } from './guards/permission.guard';
 import { ScopeGuard } from './guards/scope.guard';
 import type { AuthStore } from './ports/auth-store';
 import type { Clock } from './ports/clock';
+import type { CredentialAttemptLimiter } from './ports/credential-attempt-limiter';
 import type { PasswordPolicy } from './ports/password-policy';
 import type { PermissionCatalogue } from './ports/permission-catalogue';
 import type { ScopeResolver } from './ports/scope-resolver';
@@ -67,6 +68,7 @@ export interface AuthCoreOptions {
   resetTtlMinutes: number;
   codes?: Partial<AuthCodeMap>;
   unitOfWork?: UnitOfWork;
+  attemptLimiter?: CredentialAttemptLimiter;
   guardPipeline?: GuardPipeline;
   // Adapter seams that may be absent at boot; the rest are still required.
   deferredSeams?: readonly AdapterSeam[];
@@ -221,6 +223,7 @@ const providersFor = (opts: AuthCoreOptions, deferred: readonly AdapterSeam[]): 
           sink: options.resetLinkSink,
           resetTtlMinutes: options.resetTtlMinutes,
           unitOfWork: options.unitOfWork,
+          attemptLimiter: options.attemptLimiter,
         }),
       inject: [AUTH_OPTIONS, PASSWORD_VERIFIER],
     },
@@ -231,7 +234,8 @@ const providersFor = (opts: AuthCoreOptions, deferred: readonly AdapterSeam[]): 
         verifier: PasswordVerifier,
         tokens: TokenService,
         refresh: RefreshService,
-      ): AuthService => new AuthService({ store: options.store, verifier, tokens, refresh }),
+      ): AuthService =>
+        new AuthService({ store: options.store, verifier, tokens, refresh, attemptLimiter: options.attemptLimiter }),
       inject: [AUTH_OPTIONS, PASSWORD_VERIFIER, TOKEN_SERVICE, RefreshService],
     },
     JwtAuthGuard,

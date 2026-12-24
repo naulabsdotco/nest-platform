@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AuthInvalidCredentialsError,
   AuthScopeSelectionRequiredError,
   type AuthError,
 } from '../errors';
 import type { AuthScope, AuthStore, LoginAttempt, RefreshRecord, StoredCredential } from '../ports/auth-store';
+import type { CredentialAttempt, CredentialAttemptLimiter } from '../ports/credential-attempt-limiter';
 import type { TokenService } from './token.service';
 import type { RefreshService } from './refresh.service';
 import { AuthService } from './auth.service';
@@ -122,12 +123,18 @@ const tokens = {
   issueAccess: (sub: string) => ({ accessToken: `access:${sub}`, expiresIn: 900 }),
 } as unknown as TokenService;
 
-const serviceOver = (store: StoreFake, verifier: VerifierFake, refresh = new RefreshFake()): AuthService =>
+const serviceOver = (
+  store: StoreFake,
+  verifier: VerifierFake,
+  refresh = new RefreshFake(),
+  attemptLimiter?: CredentialAttemptLimiter,
+): AuthService =>
   new AuthService({
     store: store.asStore(),
     verifier: verifier as never,
     tokens,
     refresh: refresh as unknown as RefreshService,
+    ...(attemptLimiter === undefined ? {} : { attemptLimiter }),
   });
 
 const errorOf = async (run: () => Promise<unknown>): Promise<AuthError> => {
@@ -347,5 +354,78 @@ describe('AuthService.logout', () => {
       serviceOver(store, new VerifierFake('correct')).logout('unknown-refresh'),
     ).resolves.toBeUndefined();
     expect(store.revokedFamilies).toEqual([]);
+  });
+});
+
+
+describe('AuthService.login attempt limiter', () => {
+  it.each([
+    ['known', true],
+    ['unknown', false],
+  ])('spends the limiter before reading the credential (%s address)', async (_label, seeded) => {
+    const store = new StoreFake();
+    if (seeded) {
+      store.seedCredential();
+      store.seedScopes([MEMBER]);
+    }
+    const verifier = new VerifierFake('correct');
+    const read = vi.spyOn(store, 'findCredentialByEmail');
+    const calls: CredentialAttempt[] = [];
+    const limiter: CredentialAttemptLimiter = {
+      spend: async (attempt) => {
+        expect(read).not.toHaveBeenCalled();
+        calls.push(attempt);
+      },
+    };
+
+    await serviceOver(store, verifier, new RefreshFake(), limiter)
+      .login({
+        email: EMAIL,
+        password: 'correct',
+        ip: '203.0.113.7',
+      })
+      .catch(() => undefined);
+
+    expect(calls).toEqual([{ flow: 'login', email: EMAIL, ip: '203.0.113.7' }]);
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('omits ip when the caller supplied none', async () => {
+    const store = new StoreFake();
+    store.seedCredential();
+    store.seedScopes([MEMBER]);
+    const calls: CredentialAttempt[] = [];
+    const limiter: CredentialAttemptLimiter = {
+      spend: async (attempt) => {
+        calls.push(attempt);
+      },
+    };
+
+    await serviceOver(store, new VerifierFake('correct'), new RefreshFake(), limiter).login({
+      email: EMAIL,
+      password: 'correct',
+    });
+
+    expect(calls).toEqual([{ flow: 'login', email: EMAIL }]);
+  });
+
+  it('propagates a limiter refusal before any credential work or attempt record', async () => {
+    const store = new StoreFake();
+    store.seedCredential();
+    store.seedScopes([MEMBER]);
+    const verifier = new VerifierFake('correct');
+    const refresh = new RefreshFake();
+    const read = vi.spyOn(store, 'findCredentialByEmail');
+    const verify = vi.spyOn(verifier, 'verify');
+    const refusal = new Error('attempt budget spent');
+    const limiter: CredentialAttemptLimiter = { spend: async () => Promise.reject(refusal) };
+
+    await expect(
+      serviceOver(store, verifier, refresh, limiter).login({ email: EMAIL, password: 'correct' }),
+    ).rejects.toBe(refusal);
+    expect(read).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(refresh.issued).toEqual([]);
+    expect(store.attempts).toEqual([]);
   });
 });

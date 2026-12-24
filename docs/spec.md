@@ -94,6 +94,8 @@ interface UnitOfWork { transaction<T>(work: (tx: unknown) => Promise<T>): Promis
 interface ScopeResolver<TScope extends AuthScope = AuthScope> { resolve(sub: string): Promise<TScope | null> }
 interface PermissionCatalogue { grantsFor(scope: string, role: string): Promise<ReadonlySet<string>> }
 interface PasswordPolicy { validate(password: string): void | Promise<void> }      // throws AuthPasswordPolicyError({ problems }) → 422
+interface CredentialAttempt { readonly flow: 'login' | 'forgot-password'; readonly email: string; readonly ip?: string }
+interface CredentialAttemptLimiter { spend(attempt: CredentialAttempt): Promise<void> }
 // crypto and tokens
 interface PasswordVerifier { verify(cred: StoredCredential, presented: string): Promise<{ ok: boolean; rehash?: string }>; hash(password: string): Promise<string> }
 const ARGON2_OPTIONS: Readonly<{ type: 'argon2id'; memoryCost: 19456; timeCost: 2; parallelism: 1 }>;
@@ -113,7 +115,7 @@ class ScopeGuard implements CanActivate {}                                      
 class PermissionGuard implements CanActivate {}                                    // uses PermissionCatalogue; default deny
 function assertEveryRouteGuarded(app: INestApplication): void;                     // reflection guard for the consumer's test
 // module, SQL and codes
-interface AuthCoreOptions { /* the six adapters, tokenConfig, lifetimes, codes?, unitOfWork?, guardPipeline?, deferredSeams? */ }
+interface AuthCoreOptions { /* the six adapters, tokenConfig, lifetimes, codes?, unitOfWork?, attemptLimiter?, guardPipeline?, deferredSeams? */ }
 class AuthCoreModule {
   static forRoot(opts: AuthCoreOptions): DynamicModule;                            // services, strategy and guards; slots fixed
   static assertSeamsReady(app: INestApplicationContext): void;                     // lists any still-deferred adapter seam

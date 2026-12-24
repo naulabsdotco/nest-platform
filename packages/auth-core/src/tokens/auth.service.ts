@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { PasswordVerifier } from '../crypto/password-verifier';
 import { AuthInvalidCredentialsError, AuthScopeSelectionRequiredError, type AuthError } from '../errors';
 import type { AuthScope, AuthStore } from '../ports/auth-store';
+import type { CredentialAttemptLimiter } from '../ports/credential-attempt-limiter';
 import type { RefreshService } from './refresh.service';
 import type { TokenService } from './token.service';
 import { sanitizeMetadata } from './request-metadata';
@@ -11,6 +12,7 @@ export interface AuthServiceOptions {
   verifier: PasswordVerifier;
   tokens: TokenService;
   refresh: RefreshService;
+  attemptLimiter?: CredentialAttemptLimiter;
 }
 
 export interface LoginInput {
@@ -34,6 +36,11 @@ export class AuthService {
   constructor(private readonly opts: AuthServiceOptions) {}
 
   async login(input: LoginInput): Promise<LoginResult> {
+    await this.opts.attemptLimiter?.spend({
+      flow: 'login',
+      email: input.email,
+      ...(input.ip === undefined ? {} : { ip: input.ip }),
+    });
     const credential = await this.opts.store.findCredentialByEmail(input.email);
     if (credential === null) {
       // The dummy verify keeps an unknown address from answering faster than a wrong password.

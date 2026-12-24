@@ -6,6 +6,7 @@ import type { AuthStore } from '../ports/auth-store';
 import type { Clock } from '../ports/clock';
 import type { PasswordPolicy } from '../ports/password-policy';
 import type { AuthTransaction, UnitOfWork } from '../ports/unit-of-work';
+import type { CredentialAttemptLimiter } from '../ports/credential-attempt-limiter';
 import { DEFERRED_SEAM } from '../di';
 
 export interface ResetLinkSink {
@@ -21,6 +22,7 @@ export interface ResetServiceOptions {
   resetTtlMinutes: number;
   // Without one, the three writes stay sequential and the adapter must make them atomic itself.
   unitOfWork?: UnitOfWork;
+  attemptLimiter?: CredentialAttemptLimiter;
 }
 
 const RESET_BYTES = 32;
@@ -35,7 +37,12 @@ export class ResetService {
 
   constructor(private readonly opts: ResetServiceOptions) {}
 
-  async forgotPassword(email: string): Promise<void> {
+  async forgotPassword(email: string, meta?: { readonly ip?: string }): Promise<void> {
+    await this.opts.attemptLimiter?.spend({
+      flow: 'forgot-password',
+      email,
+      ...(meta?.ip === undefined ? {} : { ip: meta.ip }),
+    });
     const credential = await this.opts.store.findCredentialByEmail(email);
     if (credential === null) return;
 

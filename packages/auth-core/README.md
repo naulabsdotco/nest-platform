@@ -212,7 +212,7 @@ wraps or rolls back its errors can neither skip nor undo the revoke.
 
 ## Reset
 
-`ResetService.forgotPassword(email)` returns the same empty result whether the address is known or not.
+`ResetService.forgotPassword(email, meta?: { ip?: string })` returns the same empty result whether the address is known or not.
 For a known subject it mints 32 random bytes, stores only the SHA-256 with a bounded expiry, and hands
 the token to the injected `ResetLinkSink`; an unknown address writes nothing and sends nothing. A failed
 send is logged as `auth.reset.link_failed` and swallowed so it cannot become an enumeration oracle.
@@ -247,6 +247,24 @@ to `RefreshService.rotate` and mints a new access token; `logout` revokes the pr
 family, and an unknown token is ignored so logout stays idempotent and does not reveal whether it
 existed. `AuthService` takes only the store, verifier, token service and refresh service: the store
 stamps attempts, and `ResetService` owns the password policy.
+
+## Credential attempt limiter
+
+`AuthCoreOptions.attemptLimiter` is an optional zero-dependency seam; without it every behavior stays
+as before. A consumer implements `CredentialAttemptLimiter.spend({ flow, email, ip? })`, maps the
+attempt to its own policies and limits (for example with `@naulabsco/rate-limit`), and throws to refuse:
+
+```ts
+interface CredentialAttemptLimiter {
+  spend(attempt: { flow: 'login' | 'forgot-password'; email: string; ip?: string }): Promise<void>;
+}
+```
+
+`AuthService.login` and `ResetService.forgotPassword` call `spend` before any credential read, password
+verification or reset-link work. A limiter refusal propagates unchanged, so no token is issued, no
+attempt is recorded and no reset token or email is produced. The package owns the call ordering only;
+limits, key prefixes, identity extraction and the limiter's error type stay with the consumer. TOTP or
+re-authentication flows are consumer-owned and can use the same limiter around their own calls.
 
 ## Creating subjects
 
