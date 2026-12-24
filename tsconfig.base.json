@@ -20,7 +20,8 @@
       "@naulabsco/config": ["packages/config/src/index.ts"],
       "@naulabsco/logging": ["packages/logging/src/index.ts"],
       "@naulabsco/errors": ["packages/errors/src/index.ts"],
-      "@naulabsco/auth-core": ["packages/auth-core/src/index.ts"]
+      "@naulabsco/auth-core": ["packages/auth-core/src/index.ts"],
+      "@naulabsco/rate-limit": ["packages/rate-limit/src/index.ts"]
     }
   }
 }
