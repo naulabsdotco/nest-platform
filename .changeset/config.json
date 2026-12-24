@@ -4,10 +4,11 @@
   "commit": false,
   "fixed": [
     [
+      "@naulabsco/auth-core",
       "@naulabsco/config",
-      "@naulabsco/logging",
       "@naulabsco/errors",
-      "@naulabsco/auth-core"
+      "@naulabsco/logging",
+      "@naulabsco/rate-limit"
     ]
   ],
   "access": "public",
