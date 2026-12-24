@@ -491,3 +491,24 @@ describe('AuthCoreModule deferred seams', () => {
     expect(invalid.deferredSeams).toEqual(['passwordPolicy']);
   });
 });
+
+
+describe('AuthCoreModule attempt limiter wiring', () => {
+  it('passes the optional attempt limiter to login and password-reset flows', async () => {
+    const calls: string[] = [];
+    const app = await context({
+      attemptLimiter: {
+        spend: async (attempt) => {
+          calls.push(attempt.flow);
+          throw new Error('attempt budget spent');
+        },
+      },
+    });
+
+    await expect(app.get(AuthService).login({ email: 'subject@example.com', password: 'wrong' })).rejects.toThrow(
+      'attempt budget spent',
+    );
+    await expect(app.get(ResetService).forgotPassword('subject@example.com')).rejects.toThrow('attempt budget spent');
+    expect(calls).toEqual(['login', 'forgot-password']);
+  });
+});

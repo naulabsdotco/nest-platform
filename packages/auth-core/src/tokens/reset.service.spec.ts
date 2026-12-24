@@ -12,6 +12,7 @@ import type { AuthStore, ResetInput, ResetRecord, StoredCredential } from '../po
 import type { Clock } from '../ports/clock';
 import type { PasswordPolicy } from '../ports/password-policy';
 import type { AuthTransaction, UnitOfWork } from '../ports/unit-of-work';
+import type { CredentialAttempt, CredentialAttemptLimiter } from '../ports/credential-attempt-limiter';
 import type { PasswordVerifier } from '../crypto/password-verifier';
 import { ResetService, type ResetLinkSink } from './reset.service';
 
@@ -161,6 +162,7 @@ const serviceOver = (
   time: MutableClock,
   sink: ResetLinkSink,
   unitOfWork?: UnitOfWork,
+  attemptLimiter?: CredentialAttemptLimiter,
 ): ResetService =>
   new ResetService({
     store: store.asStore(),
@@ -170,6 +172,7 @@ const serviceOver = (
     sink,
     resetTtlMinutes: 20,
     ...(unitOfWork === undefined ? {} : { unitOfWork }),
+    ...(attemptLimiter === undefined ? {} : { attemptLimiter }),
   });
 
 afterEach(() => {
@@ -362,5 +365,62 @@ describe('ResetService.resetPassword', () => {
     await expect(service.resetPassword(second, 'another-good-password')).rejects.toBeInstanceOf(
       AuthResetTokenConsumedError,
     );
+  });
+});
+
+
+describe('ResetService.forgotPassword attempt limiter', () => {
+  it('spends the limiter before reading the address and forwards optional request ip', async () => {
+    const store = new ResetStore(clock());
+    store.seed('known@example.com', 'subject-1');
+    const sink = new RecordingSink();
+    const read = vi.spyOn(store, 'findCredentialByEmail');
+    const calls: CredentialAttempt[] = [];
+    const limiter: CredentialAttemptLimiter = {
+      spend: async (attempt) => {
+        expect(read).not.toHaveBeenCalled();
+        calls.push(attempt);
+      },
+    };
+
+    await serviceOver(store, clock(), sink, undefined, limiter).forgotPassword('known@example.com', {
+      ip: '203.0.113.7',
+    });
+
+    expect(calls).toEqual([{ flow: 'forgot-password', email: 'known@example.com', ip: '203.0.113.7' }]);
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the one-argument call working without an ip field', async () => {
+    const store = new ResetStore(clock());
+    store.seed('known@example.com', 'subject-1');
+    const calls: CredentialAttempt[] = [];
+    const limiter: CredentialAttemptLimiter = {
+      spend: async (attempt) => {
+        calls.push(attempt);
+      },
+    };
+
+    await serviceOver(store, clock(), new RecordingSink(), undefined, limiter).forgotPassword('known@example.com');
+
+    expect(calls).toEqual([{ flow: 'forgot-password', email: 'known@example.com' }]);
+  });
+
+  it('propagates a limiter refusal before reading or issuing a reset', async () => {
+    const store = new ResetStore(clock());
+    store.seed('known@example.com', 'subject-1');
+    const sink = new RecordingSink();
+    const read = vi.spyOn(store, 'findCredentialByEmail');
+    const refusal = new Error('attempt budget spent');
+    const limiter: CredentialAttemptLimiter = { spend: async () => Promise.reject(refusal) };
+
+    await expect(
+      serviceOver(store, clock(), sink, undefined, limiter).forgotPassword('known@example.com', {
+        ip: '203.0.113.7',
+      }),
+    ).rejects.toBe(refusal);
+    expect(read).not.toHaveBeenCalled();
+    expect(store.issued).toEqual([]);
+    expect(sink.sent).toEqual([]);
   });
 });

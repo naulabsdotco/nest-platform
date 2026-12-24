@@ -11,6 +11,7 @@ export * from './guards/scope.guard';
 export * from './module';
 export * from './ports/auth-store';
 export * from './ports/clock';
+export * from './ports/credential-attempt-limiter';
 export * from './ports/permission-catalogue';
 export * from './ports/password-policy';
 export * from './ports/scope-resolver';

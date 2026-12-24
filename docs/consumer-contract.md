@@ -114,12 +114,13 @@ never deferrable. The scope model, the error-code map, the envelope and the seed
 | `Clock` | `now(): Date`, so expiry and reuse grace are testable |
 | `UnitOfWork` | optional `transaction(work)`: one transaction for the reset flow's consume, hash and revoke |
 | `ResetLinkSink` | `send({ email, token }): Promise<void>` — the consumer delivers the link |
+| `CredentialAttemptLimiter` | optional `spend({ flow, email, ip? })`; called before credential reads in login and forgot-password |
 
 `AuthPasswordPolicyError` reports `AUTH_PASSWORD_POLICY`, `AUTH_ERROR_STATUS` maps it to 422, and
 `ApplicationError.fromDomain` carries the code, the status and the `problems` list unchanged. The
 package never catches or rewraps it, and the policy runs before any state change in a reset.
 
-`AuthScope` is `{ subject, scope, role, active }`; the meaning of `scope` and `role` is the consumer's.
+`CredentialAttemptLimiter` is an optional seam with no package dependency: `spend` receives `{ flow: 'login' | 'forgot-password', email, ip? }` before any credential read, verification or reset-link work, and its refusal propagates unchanged (no token, attempt record or reset send). The consumer maps the attempt to its own policies and keys. `AuthScope` is `{ subject, scope, role, active }`; the meaning of `scope` and `role` is the consumer's.
 `RefreshService.issue` caps the user agent at 512 characters and drops an ip that is not an IP literal;
 its `familyId` is server-side only and must never come from a request.
 `AuthStore.markRefreshUsed` must compare-and-set on `used_at IS NULL AND revoked_at IS NULL`. The
