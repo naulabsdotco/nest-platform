@@ -48,3 +48,14 @@ envelope.
   values and malformed store counts fail closed with `RateLimitConfigError`
   (`RATE_LIMIT_CONFIG_INVALID`).
 - No Nest imports in the core, no database driver and no bundled policy.
+
+
+## Reference SQL and emitter
+
+`packages/rate-limit/sql/0001_rate_limit_counter.sql` ships a reference `rate_limit_counter` table and
+atomic `consume_rate_limit_counter(text, timestamptz)` function returning the post-increment count. The
+caller supplies a hashed key and window start; the package never executes SQL or opens a database
+connection. `emitRateLimitSql({ destDir, utc14, direction?, verify?, tables?)` writes
+`<utc14>_rate_limit_counter.sql`, optional verify and down files, refuses overwrite and supports
+`mode: 'check'` (`missing` / `differs` / `in-sync`) plus table/function renaming. The consumer owns the
+migration files, grants, RLS and cleanup.

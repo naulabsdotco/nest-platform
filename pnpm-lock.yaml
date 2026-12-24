@@ -156,6 +156,16 @@ importers:
       '@naulabsco/errors':
         specifier: workspace:*
         version: link:../errors
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: ^12.2.1
+        version: 12.2.1
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
 
 packages:
 

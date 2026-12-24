@@ -3,24 +3,52 @@
   "version": "0.5.0",
   "description": "Consumer-agnostic fixed-window rate-limit primitives: store port, key digests, retry-after errors and optional HTTP integration.",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/naulabsdotco/nest-platform.git", "directory": "packages/rate-limit" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/naulabsdotco/nest-platform.git",
+    "directory": "packages/rate-limit"
+  },
   "private": false,
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": {
       "@naulabsco/source": "./src/index.ts",
-      "import": { "types": "./dist/esm/index.d.ts", "default": "./dist/esm/index.js" },
-      "require": { "types": "./dist/cjs/index.d.cts", "default": "./dist/cjs/index.js" }
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      }
     },
     "./package.json": "./package.json"
   },
-  "files": ["dist", "src"],
-  "publishConfig": { "access": "public", "provenance": true },
-  "dependencies": { "@naulabsco/errors": "workspace:*" },
-  "devDependencies": {},
+  "files": [
+    "dist",
+    "sql",
+    "bin",
+    "!bin/*.spec.ts",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "@naulabsco/errors": "workspace:*"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.1",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1"
+  },
   "scripts": {
     "prepack": "node ../../scripts/publish-manifest.mjs strip",
     "postpack": "node ../../scripts/publish-manifest.mjs restore"
+  },
+  "bin": {
+    "emit-rate-limit-sql": "./bin/emit-rate-limit-sql.mjs"
   }
 }
