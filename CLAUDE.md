@@ -72,14 +72,23 @@ rejected alternative. Tiebreak is delete.
 
 ## SQL and migrations
 
-Authentication tables ship as versioned SQL files inside `auth-core`, plus an emit helper that copies
-them into a consumer's migration directory as `<utc14>_<name>.sql` and refuses to overwrite. The
-package never executes them. The consumer owns its forward migration, its rollback, its verification
-and its schema assertions.
+Reference tables ship as versioned SQL files inside `auth-core` and `rate-limit`, plus emit helpers
+that copy them into a consumer's migration directory as `<utc14>_<name>.sql` and refuse to overwrite.
+The packages never execute them. The consumer owns its forward migration, its rollback, its
+verification and its schema assertions.
+
+## Rate-limit invariants (`@naulabsco/rate-limit`)
+
+- Mechanism only: the store, fixed-window math, key digest, spend-all semantics and `RateLimitedError`
+  are shared; policy names, limits, identities, trusted proxy handling, schema and envelope mapping
+  belong to the consumer.
+- A single clock read drives both the window boundary and retry-after; every key is spent even when one
+  is already over budget, and keys are digests (never raw identifiers) when built with the helper.
+- The package never runs a migration or opens a runtime database connection.
 
 ## Release
 
-Semver + changesets; the four packages share one version so a partial upgrade cannot happen.
+Semver + changesets; the five packages share one version so a partial upgrade cannot happen.
 Consumers pin exact versions; upgrades arrive as bot PRs. Publishing targets **public npm** under
 `@naulabsco/*` with provenance through npm trusted publishing (GitHub OIDC, `id-token: write`); no npm
 token is stored. A bot pull request from `changeset-release/main` carries the version commit; nothing
