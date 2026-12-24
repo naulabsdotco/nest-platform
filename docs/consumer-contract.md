@@ -130,9 +130,35 @@ verification.
 [`docs/auth-core-security-review.md`](auth-core-security-review.md). It depends on `@naulabsco/errors`;
 install both.
 
+## `@naulabsco/rate-limit`
+
+```ts
+interface Clock { now(): Date }
+interface RateLimitStore { consume(input: { key: string; windowStart: Date }): Promise<number> }
+class RateLimitedError extends DomainError { readonly retryAfterSeconds: number; readonly code: string }
+class RateLimitConfigError extends DomainError {}
+function hashRateLimitKey(prefix: string, value: string): string;
+function spendAttempts(input: { store: RateLimitStore; clock: Clock; requests: readonly RateLimitRequest[]; code?: string }): Promise<void>;
+function RateLimit(metadata: { policy: string }): MethodDecorator & ClassDecorator;
+class RateLimitModule { static forRoot(opts: RateLimitOptions): DynamicModule }
+class RateLimitGuard implements CanActivate {}
+function emitRateLimitSql(opts: EmitRateLimitSqlOptions): Promise<readonly string[]>;
+function emitRateLimitSql(opts: { ...; mode: 'check' }): Promise<readonly { path: string; status: 'missing' | 'differs' | 'in-sync' }[]>;
+```
+
+`spendAttempts` spends every key, uses one clock read per call, aligns windows to the epoch and throws
+`RateLimitedError` with the slowest refused retry-after. `hashRateLimitKey` returns
+`<prefix>:<sha256(value)>`; raw identifiers should not reach storage. `RateLimitGuard` reads
+`@RateLimit({ policy })` metadata, resolves raw identities through `resolveKeys`, hashes them with the
+policy prefix and calls `spendAttempts`; unannotated routes pass, unknown policies fail closed with
+`RateLimitConfigError`, and the consumer owns the exception filter/envelope/`Retry-After` header.
+`emitRateLimitSql` writes consumer-owned migration files and never executes SQL; the consumer owns
+migrations, grants, RLS and cleanup. `@naulabsco/errors` is a dependency; `@nestjs/common` and
+`@nestjs/core` are peers for the optional Nest integration.
+
 ## Installing
 
-`pnpm add @naulabsco/config @naulabsco/logging @naulabsco/errors @naulabsco/auth-core`. Publishing runs only
+`pnpm add @naulabsco/config @naulabsco/logging @naulabsco/errors @naulabsco/auth-core @naulabsco/rate-limit`. Publishing runs only
 from `main`, with npm provenance through trusted publishing (GitHub OIDC); the `@naulabsco` npm
 organisation and a trusted publisher for each package are human-owned prerequisites — see
 [`SECURITY.md`](../SECURITY.md).

@@ -135,6 +135,7 @@ class RateLimitedError extends DomainError {
   readonly retryAfterSeconds: number;
   constructor(input: { readonly retryAfterSeconds: number; readonly code?: string });
 }
+class RateLimitConfigError extends DomainError {}
 function hashRateLimitKey(prefix: string, value: string): string;
 function spendAttempts(input: { store: RateLimitStore; clock: Clock; requests: readonly RateLimitRequest[] }): Promise<void>;
 const RATE_LIMITED_CODE = 'RATE_LIMITED';
