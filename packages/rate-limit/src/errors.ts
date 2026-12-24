@@ -17,8 +17,17 @@ export class RateLimitedError extends DomainError {
 export class RateLimitConfigError extends DomainError {
   readonly code: string;
 
-  constructor(criteria: { readonly invalid: string; readonly detail?: string }) {
-    super(criteria, criteria.detail ?? `Invalid rate-limit configuration: ${criteria.invalid}`);
+  constructor(criteria: {
+    readonly invalid?: string;
+    readonly policy?: string;
+    readonly detail?: string;
+  }) {
+    const message =
+      criteria.detail ??
+      (criteria.policy === undefined
+        ? `Invalid rate-limit configuration: ${criteria.invalid ?? 'unknown'}`
+        : `Unknown rate-limit policy: ${criteria.policy}`);
+    super(criteria, message);
     this.code = RATE_LIMIT_CONFIG_INVALID_CODE;
   }
 }
