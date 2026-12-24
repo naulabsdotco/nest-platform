@@ -134,7 +134,8 @@ describe('release dry run', () => {
       expect(manifestIssues(manifest)).toEqual([]);
     }
     expect(await workflow()).toContain('node scripts/pack-smoke.mjs');
-    expect(WORKSPACE_PACKAGES).toHaveLength(4);
+    expect(WORKSPACE_PACKAGES).toHaveLength(5);
+    expect(PUBLISHED_PACKAGES).toHaveLength(5);
   });
 });
 
